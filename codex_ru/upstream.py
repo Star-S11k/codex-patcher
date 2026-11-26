@@ -250,31 +250,120 @@ def _neko_config() -> Path | None:
     return path if path.exists() else None
 
 
+XRAY_URL = "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip"
+
+# Где xray.exe лежит у популярных клиентов.
+_XRAY_HINTS = (
+    r"%LOCALAPPDATA%\Happ\core\xray.exe",
+    r"%ProgramFiles%\FlyFrogLLC\Happ\core\xray.exe",
+    r"%APPDATA%\NekoBox\xray.exe",
+    r"%LOCALAPPDATA%\nekobox\xray.exe",
+    r"%APPDATA%\v2rayN\xray.exe",
+    r"%APPDATA%\v2rayN\bin\xray\xray.exe",
+    r"%LOCALAPPDATA%\v2rayN\xray.exe",
+    r"%LOCALAPPDATA%\Programs\v2rayN\xray.exe",
+    r"%APPDATA%\Hiddify\xray.exe",
+    r"%LOCALAPPDATA%\Programs\Hiddify\core\xray.exe",
+    r"%LOCALAPPDATA%\Programs\Hiddify\xray.exe",
+    r"%APPDATA%\nekoray\xray.exe",
+    r"%LOCALAPPDATA%\Programs\nekoray\xray.exe",
+)
+
+# Каталоги, в которых имеет смысл поискать xray.exe, если точных путей нет.
+_XRAY_ROOTS = (
+    r"%LOCALAPPDATA%\Programs",
+    r"%LOCALAPPDATA%\Happ",
+    r"%APPDATA%\v2rayN",
+    r"%APPDATA%\Hiddify",
+    r"%APPDATA%\NekoBox",
+    r"%ProgramFiles%\FlyFrogLLC",
+)
+
+
+def _script_dirs() -> list[Path]:
+    dirs: list[Path] = [app_dir()]
+    for raw in (sys.argv[0] if sys.argv else "", __file__):
+        try:
+            dirs.append(Path(raw).resolve().parent)
+        except (OSError, ValueError):
+            continue
+    return dirs
+
+
 def _locate_xray() -> Path | None:
-    for env in ("APPDATA", "LOCALAPPDATA"):
-        base = os.environ.get(env)
-        if base:
-            for sub in ("NekoBox", "nekobox"):
-                path = Path(base) / sub / "xray.exe"
-                if path.exists():
+    # 1) рядом со скриптом и в своем каталоге
+    for base in _script_dirs():
+        for name in ("xray.exe", "xray"):
+            path = base / name
+            if path.exists():
+                return path
+
+    # 2) известные клиенты
+    for raw in _XRAY_HINTS:
+        path = Path(os.path.expandvars(raw))
+        if path.exists():
+            return path
+
+    # 3) неглубокий поиск в папках клиентов
+    for raw in _XRAY_ROOTS:
+        root = Path(os.path.expandvars(raw))
+        if not root.is_dir():
+            continue
+        try:
+            for path in root.rglob("xray.exe"):
+                if len(path.relative_to(root).parts) <= 5:
                     return path
+        except OSError:
+            continue
+
     found = shutil.which("xray")
     return Path(found) if found else None
 
 
+def _download_xray(dest: Path, timeout: float = 90.0) -> Path:
+    """Скачивает официальную сборку Xray-core, если рядом ничего нет."""
+    import io
+    import urllib.request
+    import zipfile
+
+    with urllib.request.urlopen(XRAY_URL, timeout=timeout) as resp:
+        data = resp.read()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        member = next(
+            (n for n in archive.namelist() if n.lower().endswith("xray.exe")), None
+        )
+        if member is None:
+            raise UpstreamError("в скачанном архиве нет xray.exe")
+        with archive.open(member) as src, open(dest, "wb") as out:
+            shutil.copyfileobj(src, out)
+    return dest
+
+
 def _ensure_xray() -> Path:
-    """Копирует xray.exe к себе, чтобы не зависеть от NekoBox."""
+    """Копирует xray.exe к себе, чтобы не зависеть от клиента, из которого он взят."""
     local = app_dir() / "xray.exe"
     if local.exists():
         return local
+
     source = _locate_xray()
-    if source is None:
-        raise UpstreamError("xray.exe не найден (положи рядом или укажи в PATH)")
+    if source is not None:
+        try:
+            shutil.copy2(source, local)
+            return local
+        except OSError:
+            return source
+
+    if os.environ.get("CODEX_RU_NO_DOWNLOAD"):
+        raise UpstreamError(
+            "xray.exe не найден. Положи его рядом со скриптом или скачай: " + XRAY_URL
+        )
     try:
-        shutil.copy2(source, local)
-        return local
-    except OSError:
-        return source
+        return _download_xray(local)
+    except Exception as exc:  # noqa: BLE001
+        raise UpstreamError(
+            "xray.exe не найден и не скачался. Поставь Happ/NekoBox/v2rayN, "
+            f"положи xray.exe рядом со скриптом или скачай вручную: {XRAY_URL}"
+        ) from exc
 
 
 class XrayUpstream(Upstream):
@@ -316,7 +405,8 @@ class XrayUpstream(Upstream):
             found = _neko_config()
             if found is None:
                 raise UpstreamError(
-                    "конфиг NekoBox не найден. укажи путь: xray:C:\\path\\config.json"
+                    "нет конфига xray. Выбери сервер: python codex_ru_patcher.py node --auto "
+                    "(или укажи путь: xray:C:\\path\\config.json)"
                 )
             shutil.copy2(found, cached)
             return cached

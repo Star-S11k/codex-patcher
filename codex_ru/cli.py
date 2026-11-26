@@ -142,28 +142,33 @@ def exit_info(port: int, timeout: float = 12.0) -> dict:
 # ---------------------------------------------------------------- commands
 
 
-def _ensure_node() -> None:
-    """Первый запуск: сам выбирает зарубежный сервер, иначе туннель упрется в блок РФ."""
+def _ensure_node() -> bool:
+    """Первый запуск: сам выбирает зарубежный сервер.
+
+    Возвращает False, только если xray недоступен вообще — тогда туннель
+    поднимать бессмысленно.
+    """
     from . import nodes as nodecfg
 
     if nodecfg.current_node_name():
-        return
+        return True
     try:
         from .upstream import _ensure_xray
 
         _ensure_xray()
     except Exception as exc:  # noqa: BLE001
         print(f"[!] xray.exe не найден: {exc}")
-        return
+        return False
     print("[*] выбираю зарубежный сервер (с российских адресов OpenAI не работает)...")
     try:
         node = nodecfg.pick_auto(nodecfg.load_nodes())
     except nodecfg.NodeError as exc:
         print(f"[!] сам выбрать не смог: {exc}")
         print("    после установки: python codex_ru_patcher.py node --auto")
-        return
+        return True
     nodecfg.save_node(node)
     print(f"[+] сервер: {node.label}")
+    return True
 
 
 def cmd_install(args: argparse.Namespace) -> int:
@@ -200,7 +205,10 @@ def cmd_install(args: argparse.Namespace) -> int:
             print(f"[!] автозапуск не создан: {exc}")
 
     if settings.upstream.lower().startswith("xray"):
-        _ensure_node()
+        if not _ensure_node():
+            print("[!] без xray.exe туннель не поднимется.")
+            print("    поставь Happ/NekoBox/v2rayN или положи xray.exe рядом со скриптом")
+            return 1
 
     win.stop()
     time.sleep(0.6)
@@ -289,6 +297,12 @@ def cmd_start(args: argparse.Namespace) -> int:
     if port_open("127.0.0.1", settings.listen_port):
         print(f"[=] порт {settings.listen_port} уже занят, туннель, похоже, работает")
         return 0
+
+    if settings.upstream.lower().startswith("xray") and not (config.app_dir() / "vless.json").exists():
+        if not _ensure_node():
+            print("[!] нет конфига xray и нет xray.exe. Выбери сервер:")
+            print("    python codex_ru_patcher.py node --auto")
+            return 1
 
     win.run_task()
     if not wait_port("127.0.0.1", settings.listen_port, 12):

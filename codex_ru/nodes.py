@@ -204,6 +204,12 @@ def load_nodes(url: str | None = None) -> list[Node]:
 # ------------------------------------------------------------------ xray
 
 
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 def build_xray(node: Node, port: int) -> dict:
     if node.raw is not None:
         raw = node.raw
@@ -315,7 +321,7 @@ def xray_exe() -> Path:
 
 def save_node(node: Node) -> Path:
     """Пишет конфиг узла туда, откуда его берет туннель (vless.json)."""
-    cfg = build_xray(node, 1080)
+    cfg = build_xray(node, _free_port())
     path = app_dir() / "vless.json"
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), "utf-8")
     (app_dir() / "node.txt").write_text(node.name.strip() + "\n", "utf-8")
