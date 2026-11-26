@@ -1,9 +1,9 @@
-﻿# Как всё запустить — простыми словами
+# Как всё запустить — простыми словами
 
 Нужно три вещи:
 
 1. **Python** — поставь с python.org, при установке галочка «Add Python to PATH».
-2. **Папка с патчером** — распакуй архив, например в `C:\codex-ru`.
+2. **Папка с патчером** — распакуй архив, например в `C:\codex-patcher`.
 3. **Один канал наружу** — подписка, VPS, прокси или Cloudflare. Без него никак:
    OpenAI не пускает российские адреса, и туннелю надо через что-то выйти.
 
@@ -20,7 +20,7 @@
 Самый простой путь.
 
 ```powershell
-cd C:\codex-ru
+cd C:\codex-patcher
 .\install.bat --official --upstream xray:auto
 ```
 
@@ -72,7 +72,7 @@ ssh root@IP_СЕРВЕРА
 ### Б3. Поставь патч
 
 ```powershell
-cd C:\codex-ru
+cd C:\codex-patcher
 .\install.bat --official --upstream ssh://root@IP_СЕРВЕРА
 ```
 
@@ -86,7 +86,7 @@ cd C:\codex-ru
 Если есть SOCKS5 или HTTP-прокси, который достает до OpenAI:
 
 ```powershell
-cd C:\codex-ru
+cd C:\codex-patcher
 .\install.bat --official --upstream socks5://ЛОГИН:ПАРОЛЬ@ХОСТ:1080
 ```
 
@@ -99,7 +99,7 @@ HTTP-прокси — так же, только `http://` в начале.
 Бесплатно. Нужен аккаунт Cloudflare (регистрация 2 минуты) и Node.
 
 ```powershell
-cd C:\codex-ru\cloudflare
+cd C:\codex-patcher\cloudflare
 npx wrangler login
 npx wrangler deploy
 npx wrangler secret put TOKEN
@@ -107,15 +107,15 @@ npx wrangler secret put TOKEN
 
 - `wrangler login` откроет браузер, войди.
 - `wrangler deploy` покажет адрес вида
-  `https://codex-ru.твой-субдомен.workers.dev` — **скопируй его**.
+  `https://codex-patcher.твой-субдомен.workers.dev` — **скопируй его**.
 - `secret put TOKEN` попросит строку — придумай длинную, например
   `k7f2m9q4x1v8` — и запомни её.
 
 Теперь поставь патч. В адресе замени `https` на `wss` и допиши `/tunnel?token=`:
 
 ```powershell
-cd C:\codex-ru
-.\install.bat --official --upstream "wss://codex-ru.твой-субдомен.workers.dev/tunnel?token=k7f2m9q4x1v8"
+cd C:\codex-patcher
+.\install.bat --official --upstream "wss://codex-patcher.твой-субдомен.workers.dev/tunnel?token=k7f2m9q4x1v8"
 ```
 
 ---
@@ -167,7 +167,7 @@ codex
 Полная диагностика:
 
 ```powershell
-cd C:\codex-ru
+cd C:\codex-patcher
 python codex_ru_patcher.py doctor
 ```
 
@@ -189,7 +189,7 @@ python codex_ru_patcher.py doctor
 Если хочешь убедиться, что живой:
 
 ```powershell
-cd C:\codex-ru
+cd C:\codex-patcher
 python codex_ru_patcher.py status
 ```
 
@@ -234,7 +234,7 @@ python codex_ru_patcher.py node --auto
 ## Снять всё
 
 ```powershell
-cd C:\codex-ru
+cd C:\codex-patcher
 .\uninstall.bat
 ```
 

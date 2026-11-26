@@ -1,4 +1,4 @@
-﻿# codex-ru
+# Codex Patcher
 
 Туннель для Codex CLI и Codex desktop, чтобы они работали из России без VPN.
 
@@ -55,10 +55,10 @@ OpenAI блокирует российские адреса: `403 unsupported_co
 
 ## Быстрый старт
 
-Распакуй архив, например в `C:\codex-ru`:
+Распакуй архив, например в `C:\codex-patcher`:
 
 ```powershell
-cd C:\codex-ru
+cd C:\codex-patcher
 ```
 
 ### Есть подписка (Happ, Tesla, vless)
@@ -113,7 +113,7 @@ npx wrangler secret put TOKEN
 ```
 
 ```powershell
-.\install.bat --official --upstream "wss://codex-ru.<субдомен>.workers.dev/tunnel?token=<TOKEN>"
+.\install.bat --official --upstream "wss://codex-patcher.<субдомен>.workers.dev/tunnel?token=<TOKEN>"
 ```
 
 Если `workers.dev` режется провайдером, привяжи к воркеру свой домен.
