@@ -4,6 +4,8 @@ cd /d "%~dp0"
 
 python -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name "Codex Patcher" ^
+  --icon "%~dp0patcher.ico" ^
+  --add-data "%~dp0patcher.ico:." ^
   --collect-submodules codex_ru ^
   --paths "%~dp0.." ^
   --distpath "." ^

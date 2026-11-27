@@ -248,6 +248,8 @@ class App:
 
         self.root = tk.Tk()
         self.root.title("Codex Patcher")
+        icon_path = Path(__file__).with_name("patcher.ico")
+        self.root.iconbitmap(default=str(icon_path))
         self.root.configure(bg=CARD)
         self.root.overrideredirect(True)
         self.root.resizable(False, False)
