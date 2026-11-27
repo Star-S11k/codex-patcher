@@ -326,6 +326,21 @@ def cmd_stop(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_off(args: argparse.Namespace) -> int:
+    """Выключает патчер: гасит туннель, убирает hosts и автозапуск."""
+    if win.is_windows() and not win.is_admin():
+        print("! нужен запуск от администратора: правка hosts требует прав")
+        return 2
+    win.stop()
+    win.delete_task()
+    if hosts.unpatch():
+        print("[+] hosts восстановлен")
+    else:
+        print("[=] hosts уже чистый")
+    print("[+] патчер выключен")
+    return 0
+
+
 def cmd_restart(args: argparse.Namespace) -> int:
     if win.running_pid() and not win.stop():
         print("[!] не смог остановить: нужны права администратора")
@@ -582,6 +597,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, help_text in (
         ("start", "запустить в фоне"),
         ("stop", "остановить"),
+        ("off", "выключить патчер: туннель, hosts и автозапуск"),
         ("restart", "перезапустить"),
         ("status", "показать состояние"),
         ("doctor", "сквозная диагностика"),
@@ -626,6 +642,7 @@ COMMANDS = {
     "run": cmd_run,
     "start": cmd_start,
     "stop": cmd_stop,
+    "off": cmd_off,
     "restart": cmd_restart,
     "status": cmd_status,
     "doctor": cmd_doctor,
