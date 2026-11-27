@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import ctypes
-import math
 import os
 import subprocess
 import sys
@@ -206,16 +205,14 @@ def _log_tail(lines: int = 2) -> str:
 
 # ------------------------------------------------------------------- look
 
-BG = "#1e1e1e"
 CARD = "#24345c"
-PILL = "#2a3a63"
+PILL = "#222f48"
 BUTTON = "#2e4070"
 BUTTON_HOVER = "#374d84"
 BUTTON_OFF = "#28375c"
 DANGER = "#7e2123"
 DANGER_HOVER = "#96302f"
 TEXT = "#ffffff"
-SUB = "#b9b9b9"
 MUTED = "#b6c3dd"
 RED = "#ff2b2b"
 GREEN = "#2be06b"
@@ -223,41 +220,18 @@ AMBER = "#e0b45c"
 AMBER_DIM = "#a8843f"
 
 
-def _blend(first: str, second: str, t: float) -> str:
-    a = tuple(int(first[i : i + 2], 16) for i in (1, 3, 5))
-    b = tuple(int(second[i : i + 2], 16) for i in (1, 3, 5))
-    return "#%02x%02x%02x" % tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
 def _rgb(color: str) -> tuple[int, int, int]:
     return tuple(int(color[i : i + 2], 16) for i in (1, 3, 5))
-
-
-def _rounded(x1: float, y1: float, x2: float, y2: float, radius: float, steps: int = 8):
-    points: list[float] = []
-    corners = (
-        (x2 - radius, y1 + radius, -90),
-        (x2 - radius, y2 - radius, 0),
-        (x1 + radius, y2 - radius, 90),
-        (x1 + radius, y1 + radius, 180),
-    )
-    for cx, cy, start in corners:
-        for i in range(steps + 1):
-            angle = math.radians(start + 90 * i / steps)
-            points.extend((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
-    return points
 
 
 class App:
     WIDTH = 560
     HEIGHT = 600
-    CARD = (26, 26, 534, 574)
-    CARD_R = 12
     PILL_R = 10
-    BTN = (70, 488, 490, 552)
-    BTN_R = 24
-    PILL_Y = 68
-    DOT_R = 7
+    BTN = (37, 470, 523, 552)
+    BTN_R = 30
+    PILL_Y = 98
+    DOT_R = 8
 
     def __init__(self) -> None:
         try:
@@ -274,7 +248,7 @@ class App:
 
         self.root = tk.Tk()
         self.root.title("Codex Patcher")
-        self.root.configure(bg=BG)
+        self.root.configure(bg=CARD)
         self.root.overrideredirect(True)
         self.root.resizable(False, False)
 
@@ -286,31 +260,17 @@ class App:
         self.root.attributes("-alpha", 0.0)
 
         self.canvas = tk.Canvas(
-            self.root, width=width, height=height, bg=BG, highlightthickness=0, bd=0
+            self.root, width=width, height=height, bg=CARD, highlightthickness=0, bd=0
         )
         self.canvas.pack(fill="both", expand=True)
 
         families = set(tkfont.families())
-        if "Segoe UI Semilight" in families:
-            self.f_title = "Segoe UI Semilight"
-        elif "Segoe UI Light" in families:
-            self.f_title = "Segoe UI Light"
-        else:
-            self.f_title = "Segoe UI" if "Segoe UI" in families else "TkDefaultFont"
         self.f_semi = "Segoe UI Semibold" if "Segoe UI Semibold" in families else "Segoe UI"
         self.f_body = "Segoe UI" if "Segoe UI" in families else "TkDefaultFont"
 
-        # плашка статуса: «Статус:» и точка сразу после текста
-        label = tkfont.Font(family=self.f_semi, size=-self.s(19))
-        label_w = label.measure("Статус:") / self.scale
-        self._dot_x = 60 + label_w + 16 + self.DOT_R
-        self._pill = (44, 44, self._dot_x + self.DOT_R + 24, 92)
         self._btn_size = (self.BTN[2] - self.BTN[0], self.BTN[3] - self.BTN[1])
         self._btn_cache: dict[str, Image.Image] = {}
         self._btn_color = ""
-        self._btn_current: ImageTk.PhotoImage | None = None
-        self._pill_current: ImageTk.PhotoImage | None = None
-
         try:
             self.initial_on = hosts.is_patched() and port_open(
                 "127.0.0.1", Settings.load().listen_port, 0.3
@@ -321,11 +281,9 @@ class App:
         self.enabled = self.initial_on
         self.btn_enabled = True
         self.busy = False
-        self.row_ready = False
         self.hwnd = 0
         self._drag_origin: tuple[int, int] | None = None
         self._pulse_phase = False
-        self._status_color = GREEN if self.initial_on else SUB
         self._dot_color = GREEN if self.initial_on else RED
 
         self._build()
@@ -335,17 +293,10 @@ class App:
         self._taskbar()
         self._fade_window(0.0)
 
-        self.root.after(350, lambda: self._fade_in(900, self._intro_items(), rise=10))
-        self.root.after(3650, self._show_row)
-
     # ------------------------------------------------------------- helpers
 
     def s(self, value: float) -> int:
         return int(round(value * self.scale))
-
-    def _points(self, box, radius: float):
-        x1, y1, x2, y2 = box
-        return _rounded(self.s(x1), self.s(y1), self.s(x2), self.s(y2), self.s(radius))
 
     def _make_round(self, width: float, height: float, radius: float, color: str) -> Image.Image:
         """Ровный прямоугольник со скруглением: рисуем крупно и уменьшаем."""
@@ -357,29 +308,12 @@ class App:
         )
         return img.resize((w, h), Image.LANCZOS)
 
-    def _make_bg(self) -> ImageTk.PhotoImage:
-        k = 4
-        w, h = self.s(self.WIDTH), self.s(self.HEIGHT)
-        img = Image.new("RGB", (w * k, h * k), _rgb(BG))
-        x1, y1, x2, y2 = (self.s(v) for v in self.CARD)
-        ImageDraw.Draw(img).rounded_rectangle(
-            [x1 * k, y1 * k, x2 * k, y2 * k], radius=self.s(self.CARD_R) * k, fill=_rgb(CARD)
-        )
-        return ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS))
-
     def _btn_rgba(self, color: str) -> Image.Image:
         img = self._btn_cache.get(color)
         if img is None:
             img = self._make_round(self._btn_size[0], self._btn_size[1], self.BTN_R, color)
             self._btn_cache[color] = img
         return img
-
-    def _alpha_photo(self, base: Image.Image, t: float) -> ImageTk.PhotoImage:
-        frame = base.copy()
-        if t < 1.0:
-            alpha = frame.getchannel("A").point(lambda v: int(v * t))
-            frame.putalpha(alpha)
-        return ImageTk.PhotoImage(frame)
 
     def _set_btn_image(self, color: str) -> None:
         self._btn_color = color
@@ -390,47 +324,39 @@ class App:
     # ------------------------------------------------------------- drawing
 
     def _build(self) -> None:
-        self.bg_photo = self._make_bg()
-        self.canvas.create_image(0, 0, image=self.bg_photo, anchor="nw")
+        center = self.WIDTH / 2
+        self._title_bg = ImageTk.PhotoImage(self._make_round(366, 88, 12, PILL))
+        self._pill_bg = ImageTk.PhotoImage(self._make_round(196, 63, self.PILL_R, PILL))
+        self.canvas.create_image(self.s(center), self.s(60), image=self._pill_bg, anchor="n")
+        self.canvas.create_image(self.s(center), self.s(-15), image=self._title_bg, anchor="n")
+        self.canvas.create_text(
+            self.s(center), self.s(34), text="Codex Patcher", fill=TEXT,
+            font=(self.f_body, -self.s(48)),
+        )
 
-        # статус в левом верхнем углу карточки
-        self._pill_rgba = self._make_round(
-            self._pill[2] - self._pill[0], self._pill[3] - self._pill[1], self.PILL_R, PILL
-        )
-        self.pill_id = self.canvas.create_image(
-            self.s(self._pill[0]), self.s(self._pill[1]),
-            image=self._alpha_photo(self._pill_rgba, 0.0), anchor="nw",
-        )
-        self.pill_text_id = self.canvas.create_text(
-            self.s(60), self.s(self.PILL_Y), text="Статус:", fill=CARD, anchor="w",
-            font=(self.f_semi, -self.s(19)),
+        status_font = tkfont.Font(family=self.f_body, size=-self.s(30))
+        label_width = status_font.measure("Статус:") / self.scale
+        label_x = center - (label_width + 12 + 2 * self.DOT_R) / 2
+        dot_x = label_x + label_width + 12 + self.DOT_R
+        self.canvas.create_text(
+            self.s(label_x), self.s(self.PILL_Y), text="Статус:", fill=TEXT, anchor="w",
+            font=(self.f_body, -self.s(30)),
         )
         self.dot_id = self.canvas.create_oval(
-            self.s(self._dot_x - self.DOT_R), self.s(self.PILL_Y - self.DOT_R),
-            self.s(self._dot_x + self.DOT_R), self.s(self.PILL_Y + self.DOT_R),
-            fill=CARD, outline="",
+            self.s(dot_x - self.DOT_R), self.s(self.PILL_Y - self.DOT_R),
+            self.s(dot_x + self.DOT_R), self.s(self.PILL_Y + self.DOT_R),
+            fill=self._dot_color, outline="",
         )
 
-        # центр
-        self.title_id = self.canvas.create_text(
-            self.s(280), self.s(230), text="Привет", fill=CARD,
-            font=(self.f_title, -self.s(48)),
-        )
-        self.sub_id = self.canvas.create_text(
-            self.s(280), self.s(285), text="Пользователь", fill=CARD,
-            font=(self.f_body, -self.s(32)),
-        )
-
-        # кнопка
         self.btn_id = self.canvas.create_image(
-            self.s(self.BTN[0]), self.s(self.BTN[1]),
-            image=self._alpha_photo(self._btn_rgba(self._btn_fill()), 0.0), anchor="nw",
+            self.s(self.BTN[0]), self.s(self.BTN[1]), anchor="nw",
         )
+        self._set_btn_image(self._btn_fill())
         self.btn_text_id = self.canvas.create_text(
-            self.s(280), self.s(520),
+            self.s(center), self.s((self.BTN[1] + self.BTN[3]) / 2),
             text="ВЫКЛЮЧИТЬ ПАТЧЕР" if self.initial_on else "ВКЛЮЧИТЬ ПАТЧЕР",
-            fill=CARD,
-            font=(self.f_semi, -self.s(24)),
+            fill=TEXT,
+            font=(self.f_semi, -self.s(34)),
         )
 
         self.hint_id = self.canvas.create_text(
@@ -439,20 +365,8 @@ class App:
         )
         self.close_id = self.canvas.create_text(
             self.s(536), self.s(3), text="×", fill="#6a6a6a", anchor="ne",
-            font=(self.f_body, -self.s(24)),
+            font=(self.f_body, -self.s(28), "bold"),
         )
-
-    def _intro_items(self):
-        return [(self.title_id, TEXT), (self.sub_id, SUB)]
-
-    def _row_items(self):
-        return [
-            (self.pill_text_id, TEXT),
-            (self.dot_id, lambda: self._dot_color),
-            (self.btn_text_id, lambda: TEXT if self.btn_enabled else MUTED),
-        ]
-
-    # ----------------------------------------------------------- анимация
 
     def _fade_window(self, alpha: float) -> None:
         alpha = min(1.0, alpha)
@@ -462,49 +376,6 @@ class App:
             return
         if alpha < 1.0:
             self.root.after(16, self._fade_window, alpha + 0.06)
-
-    def _fade_in(self, duration: int, items, rise: int = 0, images=(), on_done=None) -> None:
-        steps = max(1, duration // 16)
-        dy = rise / steps
-
-        def step(i: int) -> None:
-            t = i / steps
-            eased = 1 - (1 - t) ** 3
-            for item, target in items:
-                color = target() if callable(target) else target
-                self.canvas.itemconfig(item, fill=_blend(CARD, color, eased))
-            for item, base, attr in images:
-                photo = self._alpha_photo(base, eased)
-                self.canvas.itemconfig(item, image=photo)
-                setattr(self, attr, photo)
-            if rise:
-                for item, _target in items:
-                    self.canvas.move(item, 0, -dy)
-                for item, _base, _attr in images:
-                    self.canvas.move(item, 0, -dy)
-            if i < steps:
-                self.root.after(16, step, i + 1)
-            elif on_done is not None:
-                on_done()
-
-        step(0)
-
-    def _show_row(self) -> None:
-        self._fade_in(
-            450,
-            self._row_items(),
-            rise=8,
-            images=[
-                (self.pill_id, self._pill_rgba, "_pill_current"),
-                (self.btn_id, self._btn_rgba(self._btn_fill()), "_btn_current"),
-            ],
-            on_done=self._row_done,
-        )
-
-    def _row_done(self) -> None:
-        self.row_ready = True
-        if self.initial_on:
-            self._on_enabled()
 
     # -------------------------------------------------------------- events
 
@@ -523,7 +394,7 @@ class App:
         if self._inside(event.x, event.y, (self.WIDTH - 44, 0, self.WIDTH, 42)):
             self.root.destroy()
             return
-        if self.row_ready and self._inside(event.x, event.y, self.BTN):
+        if self._inside(event.x, event.y, self.BTN):
             if self.btn_enabled and not self.busy:
                 self._start("off" if self.enabled else "on")
             return
@@ -539,12 +410,11 @@ class App:
         self._drag_origin = None
 
     def _hover(self, event) -> None:
-        over_btn = self.row_ready and self.btn_enabled and self._inside(event.x, event.y, self.BTN)
+        over_btn = self.btn_enabled and self._inside(event.x, event.y, self.BTN)
         over_close = self._inside(event.x, event.y, (self.WIDTH - 44, 0, self.WIDTH, 42))
-        if self.row_ready:
-            color = self._btn_fill(over_btn)
-            if color != self._btn_color:
-                self._set_btn_image(color)
+        color = self._btn_fill(over_btn)
+        if color != self._btn_color:
+            self._set_btn_image(color)
         self.canvas.itemconfig(self.close_id, fill="#ffffff" if over_close else "#6a6a6a")
         self.canvas.config(cursor="hand2" if (over_btn or over_close) else "")
 

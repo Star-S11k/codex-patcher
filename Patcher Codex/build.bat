@@ -6,7 +6,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name "Codex Patcher" ^
   --collect-submodules codex_ru ^
   --paths "%~dp0.." ^
-  --distpath "%~dp0" ^
+  --distpath "." ^
   --workpath "%TEMP%\codex-patcher-build" ^
   --specpath "%TEMP%\codex-patcher-build" ^
   "%~dp0app.py"
