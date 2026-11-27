@@ -20,6 +20,8 @@ from pathlib import Path
 import tkinter as tk
 import tkinter.font as tkfont
 
+from PIL import Image, ImageDraw, ImageTk
+
 FROZEN = bool(getattr(sys, "frozen", False))
 
 
@@ -227,6 +229,10 @@ def _blend(first: str, second: str, t: float) -> str:
     return "#%02x%02x%02x" % tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
+def _rgb(color: str) -> tuple[int, int, int]:
+    return tuple(int(color[i : i + 2], 16) for i in (1, 3, 5))
+
+
 def _rounded(x1: float, y1: float, x2: float, y2: float, radius: float, steps: int = 8):
     points: list[float] = []
     corners = (
@@ -299,6 +305,11 @@ class App:
         label_w = label.measure("Статус:") / self.scale
         self._dot_x = 60 + label_w + 16 + self.DOT_R
         self._pill = (44, 44, self._dot_x + self.DOT_R + 24, 92)
+        self._btn_size = (self.BTN[2] - self.BTN[0], self.BTN[3] - self.BTN[1])
+        self._btn_cache: dict[str, Image.Image] = {}
+        self._btn_color = ""
+        self._btn_current: ImageTk.PhotoImage | None = None
+        self._pill_current: ImageTk.PhotoImage | None = None
 
         try:
             self.initial_on = hosts.is_patched() and port_open(
@@ -336,14 +347,59 @@ class App:
         x1, y1, x2, y2 = box
         return _rounded(self.s(x1), self.s(y1), self.s(x2), self.s(y2), self.s(radius))
 
+    def _make_round(self, width: float, height: float, radius: float, color: str) -> Image.Image:
+        """Ровный прямоугольник со скруглением: рисуем крупно и уменьшаем."""
+        k = 4
+        w, h = max(1, self.s(width)), max(1, self.s(height))
+        img = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+        ImageDraw.Draw(img).rounded_rectangle(
+            [0, 0, w * k - 1, h * k - 1], radius=self.s(radius) * k, fill=_rgb(color) + (255,)
+        )
+        return img.resize((w, h), Image.LANCZOS)
+
+    def _make_bg(self) -> ImageTk.PhotoImage:
+        k = 4
+        w, h = self.s(self.WIDTH), self.s(self.HEIGHT)
+        img = Image.new("RGB", (w * k, h * k), _rgb(BG))
+        x1, y1, x2, y2 = (self.s(v) for v in self.CARD)
+        ImageDraw.Draw(img).rounded_rectangle(
+            [x1 * k, y1 * k, x2 * k, y2 * k], radius=self.s(self.CARD_R) * k, fill=_rgb(CARD)
+        )
+        return ImageTk.PhotoImage(img.resize((w, h), Image.LANCZOS))
+
+    def _btn_rgba(self, color: str) -> Image.Image:
+        img = self._btn_cache.get(color)
+        if img is None:
+            img = self._make_round(self._btn_size[0], self._btn_size[1], self.BTN_R, color)
+            self._btn_cache[color] = img
+        return img
+
+    def _alpha_photo(self, base: Image.Image, t: float) -> ImageTk.PhotoImage:
+        frame = base.copy()
+        if t < 1.0:
+            alpha = frame.getchannel("A").point(lambda v: int(v * t))
+            frame.putalpha(alpha)
+        return ImageTk.PhotoImage(frame)
+
+    def _set_btn_image(self, color: str) -> None:
+        self._btn_color = color
+        photo = ImageTk.PhotoImage(self._btn_rgba(color))
+        self.canvas.itemconfig(self.btn_id, image=photo)
+        self._btn_current = photo
+
     # ------------------------------------------------------------- drawing
 
     def _build(self) -> None:
-        self.canvas.create_polygon(self._points(self.CARD, self.CARD_R), fill=CARD, outline="")
+        self.bg_photo = self._make_bg()
+        self.canvas.create_image(0, 0, image=self.bg_photo, anchor="nw")
 
         # статус в левом верхнем углу карточки
-        self.pill_id = self.canvas.create_polygon(
-            self._points(self._pill, self.PILL_R), fill=CARD, outline=""
+        self._pill_rgba = self._make_round(
+            self._pill[2] - self._pill[0], self._pill[3] - self._pill[1], self.PILL_R, PILL
+        )
+        self.pill_id = self.canvas.create_image(
+            self.s(self._pill[0]), self.s(self._pill[1]),
+            image=self._alpha_photo(self._pill_rgba, 0.0), anchor="nw",
         )
         self.pill_text_id = self.canvas.create_text(
             self.s(60), self.s(self.PILL_Y), text="Статус:", fill=CARD, anchor="w",
@@ -366,8 +422,9 @@ class App:
         )
 
         # кнопка
-        self.btn_id = self.canvas.create_polygon(
-            self._points(self.BTN, self.BTN_R), fill=CARD, outline=""
+        self.btn_id = self.canvas.create_image(
+            self.s(self.BTN[0]), self.s(self.BTN[1]),
+            image=self._alpha_photo(self._btn_rgba(self._btn_fill()), 0.0), anchor="nw",
         )
         self.btn_text_id = self.canvas.create_text(
             self.s(280), self.s(520),
@@ -381,8 +438,8 @@ class App:
             width=self.s(420), justify="center", font=(self.f_body, -self.s(11)),
         )
         self.close_id = self.canvas.create_text(
-            self.s(534), self.s(6), text="×", fill="#5a5a5a", anchor="ne",
-            font=(self.f_body, -self.s(18)),
+            self.s(536), self.s(3), text="×", fill="#6a6a6a", anchor="ne",
+            font=(self.f_body, -self.s(24)),
         )
 
     def _intro_items(self):
@@ -390,10 +447,8 @@ class App:
 
     def _row_items(self):
         return [
-            (self.pill_id, PILL),
             (self.pill_text_id, TEXT),
             (self.dot_id, lambda: self._dot_color),
-            (self.btn_id, lambda: self._btn_fill()),
             (self.btn_text_id, lambda: TEXT if self.btn_enabled else MUTED),
         ]
 
@@ -408,7 +463,7 @@ class App:
         if alpha < 1.0:
             self.root.after(16, self._fade_window, alpha + 0.06)
 
-    def _fade_in(self, duration: int, items, rise: int = 0, on_done=None) -> None:
+    def _fade_in(self, duration: int, items, rise: int = 0, images=(), on_done=None) -> None:
         steps = max(1, duration // 16)
         dy = rise / steps
 
@@ -418,8 +473,14 @@ class App:
             for item, target in items:
                 color = target() if callable(target) else target
                 self.canvas.itemconfig(item, fill=_blend(CARD, color, eased))
+            for item, base, attr in images:
+                photo = self._alpha_photo(base, eased)
+                self.canvas.itemconfig(item, image=photo)
+                setattr(self, attr, photo)
             if rise:
                 for item, _target in items:
+                    self.canvas.move(item, 0, -dy)
+                for item, _base, _attr in images:
                     self.canvas.move(item, 0, -dy)
             if i < steps:
                 self.root.after(16, step, i + 1)
@@ -429,7 +490,16 @@ class App:
         step(0)
 
     def _show_row(self) -> None:
-        self._fade_in(450, self._row_items(), rise=8, on_done=self._row_done)
+        self._fade_in(
+            450,
+            self._row_items(),
+            rise=8,
+            images=[
+                (self.pill_id, self._pill_rgba, "_pill_current"),
+                (self.btn_id, self._btn_rgba(self._btn_fill()), "_btn_current"),
+            ],
+            on_done=self._row_done,
+        )
 
     def _row_done(self) -> None:
         self.row_ready = True
@@ -450,7 +520,7 @@ class App:
         return x1 <= x <= x2 and y1 <= y <= y2
 
     def _press(self, event) -> None:
-        if self._inside(event.x, event.y, (self.WIDTH - 34, 0, self.WIDTH, 34)):
+        if self._inside(event.x, event.y, (self.WIDTH - 44, 0, self.WIDTH, 42)):
             self.root.destroy()
             return
         if self.row_ready and self._inside(event.x, event.y, self.BTN):
@@ -470,10 +540,12 @@ class App:
 
     def _hover(self, event) -> None:
         over_btn = self.row_ready and self.btn_enabled and self._inside(event.x, event.y, self.BTN)
-        over_close = self._inside(event.x, event.y, (self.WIDTH - 34, 0, self.WIDTH, 34))
+        over_close = self._inside(event.x, event.y, (self.WIDTH - 44, 0, self.WIDTH, 42))
         if self.row_ready:
-            self.canvas.itemconfig(self.btn_id, fill=self._btn_fill(over_btn))
-        self.canvas.itemconfig(self.close_id, fill="#ffffff" if over_close else "#5a5a5a")
+            color = self._btn_fill(over_btn)
+            if color != self._btn_color:
+                self._set_btn_image(color)
+        self.canvas.itemconfig(self.close_id, fill="#ffffff" if over_close else "#6a6a6a")
         self.canvas.config(cursor="hand2" if (over_btn or over_close) else "")
 
     def _btn_fill(self, hover: bool = False) -> str:
@@ -585,7 +657,7 @@ class App:
     def _set_button(self, text: str, enabled: bool) -> None:
         self.btn_enabled = enabled
         self.canvas.itemconfig(self.btn_text_id, text=text)
-        self.canvas.itemconfig(self.btn_id, fill=self._btn_fill())
+        self._set_btn_image(self._btn_fill())
         self.canvas.itemconfig(self.btn_text_id, fill=TEXT if enabled else MUTED)
 
     # -------------------------------------------------------------- misc
@@ -603,6 +675,19 @@ class App:
             style = (style | ws_ex_appwindow) & ~ws_ex_toolwindow
             user32.SetWindowLongW(hwnd, gwl_exstyle, style)
             user32.ShowWindow(hwnd, 5)
+
+            # Windows 11 сам скругляет углы и рисует рамку/тень — нам это не нужно
+            try:
+                dwm = ctypes.windll.dwmapi
+                value = ctypes.c_int(1)
+                dwm.DwmSetWindowAttribute(
+                    hwnd, 33, ctypes.byref(value), ctypes.sizeof(value)
+                )  # DWMWA_WINDOW_CORNER_PREFERENCE = DONOTROUND
+                dwm.DwmSetWindowAttribute(
+                    hwnd, 2, ctypes.byref(value), ctypes.sizeof(value)
+                )  # DWMWA_NCRENDERING_POLICY = DISABLED
+            except Exception:  # noqa: BLE001
+                pass
         except Exception:  # noqa: BLE001
             pass
 
